@@ -238,24 +238,35 @@ def train(output, config, *, workers=3, threads=4, resume=False):
 
 
 def _play(job):
-    checkpoint, seeds, deterministic = job
+    checkpoint, seeds, deterministic, judge = job
     torch.set_num_threads(1)
-    policy = NeuralPolicy(
-        PPOUpdater.load(checkpoint).model,
+    options = dict(
         deterministic=deterministic,
         policy_version="copy-greedy-v1",
         compute_values=False,
     )
+    model = PPOUpdater.load(checkpoint).model
+    if judge is None:
+        policy = NeuralPolicy(model, **options)
+    else:
+        from scripts.opening_planner import Judge, PlannerPolicy
+
+        policy = PlannerPolicy(model, Judge.load(judge), **options)
     return evaluate_neural(policy, seeds, batch_size=8)["records"]
 
 
-def examine(checkpoint, *, boards=96, workers=8, first_seed=TEST_SEEDS):
-    """Fresh boards, all seats, 3/4 players. Even play wins 2/7 of these roles."""
+def examine(checkpoint, *, boards=96, workers=8, first_seed=TEST_SEEDS, judge=None):
+    """Fresh boards, all seats, 3/4 players. Even play wins 2/7 of these roles.
+
+    judge optionally names a saved opening judge that chooses the settlements.
+    """
     seeds = [first_seed + i for i in range(boards)]
     groups = [seeds[i : i + 8] for i in range(0, boards, 8)]
     result = {"parity": 2 / 7, "boards": boards}
     with get_context("spawn").Pool(workers) as pool:
-        jobs = [(str(checkpoint), g, mode) for mode in (True, False) for g in groups]
+        jobs = [
+            (str(checkpoint), g, mode, judge) for mode in (True, False) for g in groups
+        ]
         played = pool.map(_play, jobs, 1)
     rng = np.random.default_rng(71)
     for m, mode in enumerate(("top_choice", "sampled")):
@@ -273,6 +284,7 @@ def examine(checkpoint, *, boards=96, workers=8, first_seed=TEST_SEEDS):
                 cutoffs=sum(r["truncated"] for r in chosen),
                 win_rate=float(wins.mean()),
                 board_bootstrap_95=np.quantile(draws, (0.025, 0.975)).tolist(),
+                board_rates=rates.tolist(),
             )
     return result
 

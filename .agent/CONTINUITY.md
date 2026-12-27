@@ -2,6 +2,12 @@
 
 ## [PLANS]
 
+- 2026-12-27T14:50Z [USER] Approved making about 5,000 opening examples on Colab and the laptop, then training and testing the bot. Done; see docs/opening-planner.md. Proposed next, NOT approved: PPO or any other training. Nothing since 621f52d is committed.
+- 2026-12-27T14:50Z [TOOL] Greedy copy + opening planner: 352/672 top-choice wins against greedy (52.4%) versus 196/672 without it on the same boards (parity 28.6%). Direct teaching of settlements failed in a pilot and was replaced by a judge of finished openings. 4,830 of 5,040 planned choices were made; one part was lost to a hung machine. 1,279 tests passed.
+
+- 2026-12-27T11:15Z [USER] Approved building the opening simulator and one 400-game laptop test. Done; see docs/opening-search.md. Proposed next, NOT approved: generate opening examples and teach the greedy-copy model.
+- 2026-12-27T11:15Z [TOOL] Simulated settlements with otherwise greedy play: 236/420 single games, 56.9% over 84,000 replays (parity 28.6%). All 420 games reproduced through CatanEnv/greedy_policy. A no-simulation balance rule reached 40.4% on other boards (exploratory). Raw records in output/opening-search-20261227/run.
+
 - 2026-12-27T09:20Z [USER] Approved fixing tile counting and schedules, then one greedy-copying run. Done; see docs/greedy-copy.md. Proposed next, NOT approved: better teacher from simulated playouts, then PPO from this checkpoint. Nothing committed.
 - 2026-12-27T09:20Z [TOOL] graph_sum_heads + learning rate 0.001 + 4,424,192 fresh rows: 184/672 top-choice and 165/672 sampled wins against greedy (parity 28.6%). Checkpoint output/greedy-copy-20261227/run/final.pt; critic untrained; not promoted.
 

@@ -1,7 +1,8 @@
 # Catan
 
-The strongest saved policy is the [greedy copy](docs/greedy-copy.md): 27.4% against
-greedy opponents, where even play is 28.6%.
+The strongest bot is the [greedy copy](docs/greedy-copy.md) with the
+[opening planner](docs/opening-planner.md): 52.4% against greedy opponents, where even play
+is 28.6%. Without the planner it wins 29.2% on the same boards.
 
 The latest [decision, architecture and efficiency review](docs/deep-review-20261025.md)
 records a fixed-budget October 25 comparison and an explicitly incomplete decoder

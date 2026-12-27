@@ -242,6 +242,12 @@ Constraints for each level:
 - Report every teaching loss beside uniform guessing, and greedy win rates beside 28.6% parity (2/7 over all three- and four-player seats).
 - graph_sum_heads adds neighbor messages and rescales inputs; graph_heads stays unchanged for old checkpoints. scripts.copy_greedy streams fresh labels, trains the actor only and resumes from cursor.pt. See docs/greedy-copy.md. Its exam seeds from 6,000,000,000 (96 boards) are used.
 
+## Simulated openings
+
+- scripts.opening_search is offline only. Its greedy_action must match rl.policies.greedy_policy exactly; change both together and keep the full-game comparison tests. Simulations use named fresh dice, never the real game's RNG. See docs/opening-search.md.
+- Seeds 6,100,000,000 to 6,100,000,059 and 6,200,000,000 to 6,200,000,059 are used. Results are against greedy opponents; do not call them general opening strength.
+- scripts.opening_planner reads only the Decision and chooses only setup settlements. Its samples have no real probabilities: never use them as PPO data. Keep the rebuilt-position tests exact. Example seeds 6,300,000,000 to 6,300,002,519 and test seeds 6,400,000,000 to 6,400,000,095 are used. See docs/opening-planner.md.
+
 ## NextPly website
 
 - The independent static website lives in sites/nextply. Reuse its exact .openai/hosting.json Sites project identity and separate source history; never include parent Catan files, checkpoints, AWS configuration or credentials in a website upload.
