@@ -16,7 +16,7 @@
   <script src="/game.js" defer></script>
 </head>
 <body>
-  <header><div><div class="eyebrow">Catan research workspace</div><h1>Bot observatory</h1></div><div class="tag">Local games · reproducible seeds</div></header>
+  <header><div><div class="eyebrow">Catan research workspace</div><h1>Bot observatory</h1></div><a href="/review" style="color:inherit">Review professional openings →</a></header>
   <main>
     <section class="controls" aria-label="Match settings">
       <label>Board seed<input id="seed" type="number" min="0" max="4294967295" value="42"></label>
@@ -26,6 +26,13 @@
       <button id="new" class="primary">New game</button>
     </section>
     <div id="status" role="status">Choose bots and start a game.</div><div id="error" role="alert"></div>
+    <details class="card" style="margin-bottom:14px" open><summary>Saved experiment results</summary>
+      <p class="sub">Final-checkpoint games against fixed opponents. Wins, losses and action caps are separate. Seat roles share boards and are correlated; small win-count differences do not establish improvement.</p>
+      <div class="playrow"><label>Player count<select id="result-players"><option value="0">All</option><option value="3">3 players</option><option value="4">4 players</option></select></label><label>Candidate seat<select id="result-seat"><option value="-1">All seats</option><option value="0">First</option><option value="1">Second</option><option value="2">Third</option><option value="3">Fourth</option></select></label></div>
+      <div id="results" class="details" style="overflow:auto">Loading final results…</div>
+      <details><summary>Teaching curve (development lessons)</summary><div id="curves" class="details"></div></details>
+      <p class="sub">Tactical accuracy and probability mass measure remembered lessons, not game wins. Replicates reuse the same 14 validation positions. Speed covers collection plus updates only; different trajectories and early stopping prevent an isolated overhead comparison.</p>
+    </details>
     <section id="scores" class="scores" aria-label="Player scores"></section>
     <div class="layout">
       <div>
@@ -47,6 +54,7 @@
       </div>
       <aside class="rail">
         <section class="card"><h2>Learning experiment</h2><div id="experiment" class="details">Checking experiment progress…</div><div class="sub">Matches below are inspection games from fixed checkpoints; they do not change training.</div></section>
+        <section class="card"><h2>This game's diagnostics</h2><div id="diagnostics" class="details">Start a game to inspect decisions.</div><p class="sub">Opening pips are gross yield, not strategic quality. Counts cover actions up to the playback position. Guaranteed-win opportunities are decisions, not independent games.</p></section>
         <section class="card"><h2>Decision inspector</h2><span id="actor" class="pill">No action yet</span><div id="move" class="move">Waiting for a game</div><div id="alert" hidden></div><div id="alternatives"></div><div id="value" class="sub"></div></section>
         <section class="card"><h2>Player perspective</h2><label>Inspect hand<select id="perspective"><option value="-1">Public information</option></select></label><div id="hand" class="details"></div></section>
         <section class="card"><h2>Board inspection</h2><div id="vertex" class="details">Select a vertex on the board.</div></section>

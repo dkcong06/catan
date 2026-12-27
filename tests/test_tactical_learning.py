@@ -11,6 +11,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from learning.model import ActorCritic
+from catan.state import Phase
 from learning.ppo import PPOConfig, PPOUpdater
 from learning.tactics import (
     LessonTrainer,
@@ -81,6 +82,31 @@ def test_bucket_weights_and_numeric_roundtrip_and_rejections(lessons, tmp_path):
     ):
         with pytest.raises(ValueError):
             TacticalLessons(lessons.demonstrations, bad).validate()
+
+
+def test_explicit_main_weight_preserves_halves_and_rare_phases(lessons):
+    weights = lessons.weights(ordinary_main_share=0.6)
+    ordinary = ~lessons.tactical
+    main = ordinary & (lessons.demonstrations.phases == Phase.MAIN)
+    assert weights.sum() == pytest.approx(len(lessons))
+    assert weights[lessons.tactical].sum() == pytest.approx(len(lessons) / 2)
+    assert weights[main].sum() == pytest.approx(0.3 * len(lessons))
+    remaining = ordinary & ~main
+    groups = np.unique(lessons.demonstrations.phases[remaining])
+    for phase in groups:
+        rows = ordinary & (lessons.demonstrations.phases == phase)
+        assert weights[rows].sum() == pytest.approx(0.2 * len(lessons) / len(groups))
+        assert np.all(weights[rows] > 0)
+    for share in (True, 0, 1, -1, float("nan")):
+        with pytest.raises(ValueError):
+            lessons.weights(ordinary_main_share=share)
+    # Reject malformed weighting before mutating Adam, shuffle or model state.
+    model = ActorCritic(16)
+    trainer = LessonTrainer(model, ordinary_main_share=1)
+    before = trainer.generator.get_state().clone()
+    with pytest.raises(ValueError):
+        trainer.fit(lessons)
+    assert torch.equal(before, trainer.generator.get_state()) and trainer.steps == 0
 
 
 def test_actor_warmup_learns_without_value_head_labels(lessons):

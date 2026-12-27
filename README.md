@@ -1,5 +1,38 @@
 # Catan
 
+The strongest saved policy is the [greedy copy](docs/greedy-copy.md): 27.4% against
+greedy opponents, where even play is 28.6%.
+
+The latest [decision, architecture and efficiency review](docs/deep-review-20261025.md)
+records a fixed-budget October 25 comparison and an explicitly incomplete decoder
+study. All 21 teaching fits, three prior controls and their 10,752 game roles
+finished. Ordinary-only teaching beat the existing mixed recipe: 47/672 versus
+22/672 greedy wins. Absolute strength remains weak, and no model is promoted.
+The report separates source coverage and teacher-objective issues from network
+correctness, CPU batching improvements, critic calibration and proposed next steps.
+It lists verification receipts and unfinished decoder/reference cases. Weights
+and raw results remain under output/deep-review-20261025.
+
+The current opt-in architecture work is documented in
+[Spatial heads and independent actor/critic features](docs/spatial-architecture.md).
+It compares shared location scorers and graph encoders against parameter-matched
+controls. The completed comparison and independent audit show stronger
+constructed-board transfer with graph heads; robust greedy-opponent strength
+is still unproven. No new model is the default.
+
+[The road inspection and larger benchmark](docs/road-mistake-benchmark.md)
+records the 64-board, 6,272-role follow-up, exact audits, same-turn recoveries,
+teacher coverage/weighting, and resource-to-building diagnostics. It separates
+short certificate matches from actual wins; no new model was trained or promoted.
+
+[The goal-consistent teaching comparison](docs/goal-curriculum.md) implements
+complete-turn grading, connected paid/free winning-prefix lessons, broader
+ordinary-game coverage and an opt-in MAIN loss allocation. Its fixed-architecture,
+three-seed comparison is complete and audited: connected lessons improve rich
+turn-goal success from 88.32% to 98.88%, without a demonstrated greedy-win gain.
+Many wins use alternative buildings; a separate road-resource diagnostic exposes
+weaker road conversion. No curriculum qualified across all three seeds for PPO or default promotion.
+
 Phases 1-3 of `Catan_RL_Guide.pdf` are complete: package/container setup, board
 geometry, legal seeded layouts with ports, and compact, reproducible game state
 with independent copies.
@@ -574,7 +607,107 @@ The generator uses the supplied document runtime with ReportLab/pypdf and retain
 schema/result JSON in `output/full-review`; it is outside application dependencies
 and Docker runtime imports. The original guide remains unchanged.
 
+## Tactical teaching and interactive bot games
+
+The optional local dashboard runs with `python -m scripts.game_viewer` in the
+learning container and serves http://127.0.0.1:8124/. It supports named
+observation-schema-2 checkpoints, per-seat bot choices, live stepping, rewind,
+decision alternatives, hand inspection and debug replay export. See
+[the dashboard/retention report](docs/tactical-retention-dashboard.md) for the
+container command, exact comparison results and limitations.
+
+`tactical` is the corrected observation-only teacher; historical `greedy`
+remains unchanged. `python -m scripts.compare_tactical --output PATH` starts a
+new explicitly bounded experiment; `--resume` uses its stored configuration.
+PPO replay is opt-in and requires its matching sampler sidecar for exact resume.
+The initial pilot did not improve greedy win rates; no model was promoted.
+
+
+## Professional-opening review and saved progress
+
+The bot observatory now links to /review for manual opening annotations:
+source evidence, legal action playback, uncertainty flags, content-bound
+review and whole-game train/development/test separation. Imported pilot games
+start as drafts. Explicit offline export produces the existing numeric
+Demonstrations format; nothing automatically enters training.
+
+Saved tactical results show true wins/losses/caps by fixed opponent and seat,
+lesson-retention curves and descriptive collection/update speed. Live games
+also show per-player missed winning decisions and opening production pips.
+See [the review/dashboard guide](docs/professional-review-dashboard.md) for
+formats, commands, verification and the opening-only boundary.
+
+
+## Stratified tactical examination and supplemental lessons
+
+The next teaching package separates settlement, city, Longest Road, Largest
+Army and Road Building decisions, with legal award-tie contrasts and
+nonterminal award controls. Matched contrasts cannot be answered from the hand
+or action mask alone. Engine-checked constructed puzzles are explicitly
+separate from naturally played games.
+
+Use python -m scripts.build_tactical_curriculum --output NEW_PATH in the
+learning container. It builds disjoint train/development/reserved-examination
+boards and balanced, existing-format supplemental TacticalLessons. It does not
+train or change models/rewards. Optional --grade-development checks explicitly
+named frozen checkpoints; reserved examination scores remain deferred.
+See [the curriculum report](docs/stratified-tactical-curriculum.md) for counts,
+proofs, limits, results and the next controlled training step.
+
+The subsequent bounded teaching/retention comparison is documented in
+[the short experiment report](docs/stratified-retention-experiment.md).
+It compares matched natural and stratified tactical lesson budgets while
+preserving the existing network and reward; its development diagnostics and
+small fresh-game sample do not authorize model promotion.
+
+For the next teaching-only learnability check,
+[the tiny workbook guide](docs/teaching-only-workbook.md) describes 35 balanced
+winning lessons, same-board checks and seven separate development boards.
+Generate a new package with python -m scripts.build_teaching_workbook --output
+NEW_DIRECTORY in the learning container. This command builds data only.
+
+[The teaching-only fit report](docs/teaching-only-fit-results.md) records the
+completed original-versus-fresh 2048-update diagnostic, exact verification,
+award-contrast transfer failures and the proposed paired-teaching next step.
+
+[The paired teaching and retention report](docs/paired-teaching-retention.md)
+records the completed 35-row paired comparison, 14-board transfer test,
+actor-preserving critic fits and bounded four-arm PPO/full-game comparison.
+It includes exact audits, ordinary-decision checks, uncertainty, concrete
+mistakes and next steps; no stronger greedy performance or model promotion
+is claimed.
+
+## Protected skills, early development and calibrated PPO
+
+[The milestone report](docs/skill-ppo-milestones.md) documents the October 18
+comparison: equal-budget legacy/repaired teaching, scarce-resource road
+retention, complete trade/build lesson bundles, actor-isolated critic fitting
+and paired plain/replay PPO. The completed run covers 6,720 final game roles
+and 2,688 training games, with 1,226 passing tests and independent checkpoint,
+likelihood, engine/RNG and statistics audits. No approach established stronger
+greedy-opponent play and no default model changed. Plain PPO lost scarce-road
+skills; lesson-anchored PPO retained much more, while the revised teacher
+exposed missing card-route labels and ordinary-discard overfitting.
+
+The optional modules learning/calibration.py and scripts/skill_curriculum.py
+reuse existing numeric lessons, engine rules, collection and PPO likelihoods.
+They add no work to ordinary gameplay or inference. Capped games never become
+invented Monte Carlo win/loss labels, and constructed skill questions remain
+separate from actual game strength.
+
 ## Build guide
+
+The follow-up [route and ordinary-coverage comparison](docs/route-coverage.md)
+is complete and independently audited: 1,234 tests, 5,376 final roles, exact
+teacher/critic replay and preserved source/checkpoints. Broader data improved
+discard agreement; the repaired bundle improved card/early goals but introduced
+trade-heavy ordinary choices. Greedy wins were prior/thin/broad/repaired
+3/15/16/10 per672roles; neither planned change established stronger greedy play.
+All repaired development gates failed, so primary PPO was skipped. It preserves
+complete useful card/paid-road alternatives,
+collects broader frozen-learner/reference imitation states, and requires fresh
+transfer/preservation gates before any primary PPO updates. No model is promoted
+by this workflow. Searches and detailed proofs remain offline.
 
 `Catan_RL_Guide.pdf` contains the roadmap. `generate_guide.py` and `assets/` are
 its documentation sources, separate from the game runtime. Regenerating the

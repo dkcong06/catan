@@ -44,19 +44,31 @@ class NeuralPolicy:
     The caller owns CPU thread settings and model parameters/versioning.
     """
 
-    def __init__(self, model, *, deterministic=False, policy_version="untrained-v1"):
+    def __init__(
+        self,
+        model,
+        *,
+        deterministic=False,
+        policy_version="untrained-v1",
+        compute_values=True,
+    ):
         if not isinstance(model, ActorCritic):
             raise ValueError("model must be ActorCritic")
         if type(deterministic) is not bool or not isinstance(policy_version, str):
             raise ValueError("invalid inference mode or policy_version")
+        if type(compute_values) is not bool:
+            raise ValueError("compute_values must be Boolean")
         if model.training:
             model.eval()
         self.model = model
         self.deterministic = deterministic
+        self.compute_values = compute_values
         self.tag = (
             f"mlp{model.schema[0]}:{policy_version}:h{model.hidden_size}:seed{model.seed}:"
             + ("deterministic" if deterministic else "stochastic")
         )
+        if not compute_values:
+            self.tag += ":actor-only"
 
     @property
     def device(self):
@@ -70,10 +82,19 @@ class NeuralPolicy:
             return ()
         observations = np.stack([request.observation for request in decisions])
         with torch.inference_mode():
-            output = self.model(torch.from_numpy(observations).to(self.device))
+            inputs = torch.from_numpy(observations).to(self.device)
+            output = (
+                self.model(inputs)
+                if self.compute_values
+                else self.model.policy_forward(inputs)
+            )
             logits = output.logits.cpu().numpy()
-            values = output.values.cpu().tolist()
-            if not all(isfinite(value) for value in values):
+            values = (
+                output.values.cpu().tolist()
+                if self.compute_values
+                else [None] * len(inputs)
+            )
+            if self.compute_values and not all(isfinite(value) for value in values):
                 raise ValueError("critic predictions must be finite")
             samples = [None] * len(decisions)
             discards = []
@@ -127,8 +148,8 @@ class NeuralPolicy:
         owned = np.array(array, copy=True, order="C")
         with torch.inference_mode():
             predicted = (
-                self.model(torch.from_numpy(owned).to(self.device))
-                .values.cpu()
+                self.model.value_forward(torch.from_numpy(owned).to(self.device))
+                .cpu()
                 .numpy()
                 .copy()
             )

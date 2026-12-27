@@ -6,13 +6,13 @@ class ReplayTimeline {
     this.frames = [initial];
     this.position = 0;
   }
-  append(frame) {
+  append(frame, follow = true) {
     if (!frame || frame.step !== this.frames.length || this.frames.length > 5000)
       throw new Error("Outdated or oversized replay frame");
     const last = this.frames[this.frames.length - 1];
     if (last.terminated || last.truncated) throw new Error("Game has finished");
     this.frames.push(frame);
-    this.position = this.frames.length - 1;
+    if (follow) this.position = this.frames.length - 1;
   }
   seek(index) {
     if (!Number.isInteger(index) || index < 0 || index >= this.frames.length)
@@ -23,7 +23,18 @@ class ReplayTimeline {
   get current() { return this.frames[this.position]; }
 }
 
-if (typeof module !== "undefined") module.exports = { ReplayTimeline };
+function sessionDiagnostics(frames, position, players) {
+  const result=Array.from({length:players},()=>({opportunities:0,missed:0,openings:[]}));
+  for(let i=1;i<=position;i++){
+    const event=frames[i].event;if(!event)continue;
+    const player=result[event.player];
+    player.opportunities+=event.winning.length>0?1:0;
+    player.missed+=event.missed_win?1:0;
+    if(event.opening)player.openings.push(event.opening.pips+"/"+event.opening.best_legal_pips);
+  }
+  return result;
+}
+if (typeof module !== "undefined") module.exports = { ReplayTimeline, sessionDiagnostics };
 
 if (typeof document !== "undefined") {
   const el = (id) => document.getElementById(id);
@@ -91,9 +102,11 @@ if (typeof document !== "undefined") {
     if (replay.current.terminated || replay.current.truncated) { stop(); return false; }
     pending(true);
     try {
+      const requestedGeneration = generation;
       const response = await post("/api/game/step",{session:game.session,revision:game.revision});
       if (response.revision === game.revision) { stop(); return false; }
-      replay.append(response.frame); game.revision = response.revision; render();
+      replay.append(response.frame, generation === requestedGeneration);
+      game.revision = response.revision; render();
       if (el("pause-win").checked && response.frame.event && response.frame.event.missed_win) stop();
       return true;
     } catch (error) { stop(); text(el("error"), error.message); return false; }
@@ -224,6 +237,10 @@ if (typeof document !== "undefined") {
       button.addEventListener("click",()=>{stop();replay.seek(i);render();});el("log").append(button);
     }
     el("log").scrollTop=el("log").scrollHeight;
+    el("diagnostics").replaceChildren();
+    sessionDiagnostics(replay.frames,replay.position,frame.players.length).forEach((player,index)=>{
+      const row=document.createElement("div");text(row,"P"+(index+1)+": missed "+player.missed+"/"+player.opportunities+" available winning decisions. Opening pips / best legal: "+(player.openings.join(", ")||"—"));el("diagnostics").append(row);
+    });
   }
   el("new").addEventListener("click",newGame);
   el("players").addEventListener("change",settings);
@@ -272,5 +289,40 @@ if (typeof document !== "undefined") {
     } catch (_) { text(el("experiment"),"Experiment progress unavailable"); }
   }
   experimentProgress();setInterval(experimentProgress,5000);
+  let savedReport=null;
+  function resultTable() {
+    if(!savedReport)return;
+    el("results").replaceChildren();el("curves").replaceChildren();
+    if(!savedReport.cases.length){text(el("results"),savedReport.status+(savedReport.error?" · "+savedReport.error:""));return;}
+    const table=document.createElement("table");
+    table.style.cssText="width:100%;border-collapse:collapse;text-align:left;min-width:690px";
+    const header=document.createElement("tr");
+    for(const name of ["Checkpoint","vs greedy · W / L / cap","vs random · W / L / cap","Tactical correct / mass","Rows/sec"]){const th=document.createElement("th");text(th,name);header.append(th);}table.append(header);
+    const playerCount=Number(el("result-players").value),seat=Number(el("result-seat").value);
+    const percent=value=>value===null||value===undefined?"—":(value*100).toFixed(1)+"%";
+    for(const item of savedReport.cases){
+      const row=document.createElement("tr");
+      function score(opponent){
+        const groups=item.groups.filter(group=>group.opponent===opponent&&
+          (playerCount===0&&seat===-1?group.players===0:group.players!==0&&(playerCount===0||group.players===playerCount)&&(seat===-1||group.seat===seat)));
+        const sums=groups.reduce((n,g)=>({games:n.games+g.games,wins:n.wins+g.wins,losses:n.losses+g.losses,cutoffs:n.cutoffs+g.cutoffs}),{games:0,wins:0,losses:0,cutoffs:0});
+        return sums.games?sums.wins+" / "+sums.losses+" / "+sums.cutoffs+" ("+sums.games+" games)":"No roles";
+      }
+      for(const value of ["r"+item.replicate+" · "+item.arm,score("greedy"),score("random"),percent(item.validation.winning_argmax)+" / "+percent(item.validation.winning_probability),item.rows_per_second===null?"No PPO":item.rows_per_second.toFixed(0)]){
+        const td=document.createElement("td");td.style.cssText="padding:9px 8px;border-top:1px solid #d9e2dc";text(td,value);row.append(td);
+      }table.append(row);
+      if(item.arm==="taught"){
+        const curve=document.createElement("p");
+        text(curve,"Replicate "+item.replicate+" · pass → correct winning choice: "+item.learning_curve.map(point=>point.passes+" → "+percent(point.validation.winning_argmax)).join(" · "));el("curves").append(curve);
+      }
+    }
+    el("results").append(table);
+  }
+  for(const id of ["result-players","result-seat"])el(id).addEventListener("change",resultTable);
+  async function loadResults(){
+    try{const response=await fetch("/api/experiment/report");if(!response.ok)throw new Error("Results unavailable");savedReport=await response.json();resultTable();}
+    catch(error){text(el("results"),error.message);}
+  }
+  loadResults();setInterval(loadResults,30000);
   fetch("/api/game/bots").then(response=>response.json()).then(data=>{names=data.bots;settings();draw(null);}).catch(error=>text(el("error"),error.message));
 }

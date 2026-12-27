@@ -101,6 +101,16 @@ class ActorCritic(nn.Module):
         code = self.resource_codes[resource].expand(len(hidden), -1)
         return self.discard(torch.cat((hidden, prefix / 19.0, code), dim=1))
 
+    def policy_forward(self, observations):
+        """Actor-only entry point; legacy shared models retain fused computation."""
+        return self(observations)
+
+    def policy_logits(self, observations):
+        return self.policy_forward(observations).logits
+
+    def value_forward(self, observations):
+        return self(observations).values
+
     def evaluate_actions(
         self,
         observations,
@@ -111,6 +121,7 @@ class ActorCritic(nn.Module):
         discard_counts,
         *,
         compute_entropy=True,
+        compute_values=True,
         critic_updates_trunk=True,
     ):
         """Differentiable log probabilities for stored choices and prefixes.
@@ -120,10 +131,15 @@ class ActorCritic(nn.Module):
         Indices are local to this minibatch and may include repeated source rows.
         compute_entropy=False skips unused exponentials for actor imitation;
         returned entropies are zero placeholders, while logs/values are unchanged.
+        compute_values=False permits separate-tower models to skip their critic;
+        their returned values are zero placeholders. Shared legacy models keep
+        the fused forward. Neither flag changes the joint action likelihood.
         """
         n = len(observations)
         if type(compute_entropy) is not bool:
             raise ValueError("compute_entropy must be Boolean")
+        if type(compute_values) is not bool:
+            raise ValueError("compute_values must be Boolean")
         if type(critic_updates_trunk) is not bool:
             raise ValueError("critic_updates_trunk must be Boolean")
         if (
@@ -165,7 +181,9 @@ class ActorCritic(nn.Module):
                 or not torch.equal(discard_counts.sum(dim=1), totals // 2)
             ):
                 raise ValueError("invalid complete physical discard")
-        output = self(observations)
+        output = (
+            self(observations) if compute_values else self.policy_forward(observations)
+        )
         log_probs = output.values.new_zeros(n)
         entropies = output.values.new_zeros(n)
         if len(regular):
@@ -212,7 +230,7 @@ class ActorCritic(nn.Module):
             log_probs = log_probs.index_copy(0, discard_rows, joint)
             entropies = entropies.index_copy(0, discard_rows, entropy_sum)
         values = output.values
-        if not critic_updates_trunk:
+        if compute_values and not critic_updates_trunk:
             head = F.linear(
                 output.hidden.detach(), self.output.weight[-1:], self.output.bias[-1:]
             ).flatten()

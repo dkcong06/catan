@@ -1,11 +1,18 @@
 """Interactive games use the same decisions/streams as direct policy execution."""
 
 from random import Random
+from http.server import ThreadingHTTPServer
+import json
+from threading import Thread
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+import pytest
 
 from catan.validation import assert_invariants
 from rl.env import CatanEnv
 from rl.policies import POLICIES
-from scripts.game_viewer import GameSessions, PolicyRegistry
+from scripts.game_viewer import GameSessions, GameViewerHandler, PolicyRegistry
 
 
 def test_live_steps_exactly_reproduce_direct_engine_game_and_stale_rejects():
@@ -76,3 +83,54 @@ def test_registry_never_accepts_paths_from_browser():
             pass
         else:
             raise AssertionError("Invalid checkpoint name accepted")
+
+
+def test_review_http_origin_and_payload_bounds_and_static_pages():
+    with ThreadingHTTPServer(("127.0.0.1", 0), GameViewerHandler) as server:
+        server.games = GameSessions()
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        base = f"http://127.0.0.1:{server.server_port}"
+        try:
+            for path in (
+                "/review",
+                "/review.js",
+                "/api/review/source",
+                "/api/experiment/report",
+            ):
+                with urlopen(base + path) as response:
+                    assert response.status == 200
+                    assert response.headers["Cache-Control"] == "no-store"
+            payload = json.dumps(dict(schema=1, games=[])).encode()
+            request = Request(
+                base + "/api/review/validate",
+                data=payload,
+                headers={
+                    "Content-Type": "application/json",
+                    "Origin": "https://foreign.example",
+                },
+            )
+            with pytest.raises(HTTPError) as denied:
+                urlopen(request)
+            assert denied.value.code == 403
+            denied.value.close()
+            request.remove_header("Origin")
+            with pytest.raises(HTTPError) as invalid:
+                urlopen(request)
+            assert invalid.value.code == 400
+            invalid.value.close()
+            oversized = Request(
+                base + "/api/review/validate",
+                data=b"{}",
+                headers={
+                    "Content-Type": "application/json",
+                    "Content-Length": "2000001",
+                },
+            )
+            with pytest.raises(HTTPError) as rejected:
+                urlopen(oversized)
+            assert rejected.value.code == 400
+            rejected.value.close()
+        finally:
+            server.shutdown()
+            worker.join(timeout=2)

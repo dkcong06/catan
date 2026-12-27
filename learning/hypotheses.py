@@ -13,7 +13,12 @@ from catan.state import Phase, _integer
 from learning.evaluation import EvaluationPolicy
 from learning.imitation import Demonstrations
 from learning.ppo import PPOConfig, PPOUpdater
-from learning.training import RunConfig, TrainingRun, _atomic_json
+from learning.training import (
+    RunConfig,
+    TrainingRun,
+    _atomic_json,
+    opponent_assignment,
+)
 from rl.collector import ReferencePolicy, collect_rollouts
 from rl.hypotheses import HypothesisEnvFactory, PROGRESS_REWARD
 
@@ -264,9 +269,10 @@ class HypothesisRun(TrainingRun):
 
     def _collection_policy(self, update, players):
         learner = self.updater.policy()
-        name = OPPONENTS[update % len(OPPONENTS)]
+        expected, seat, name = opponent_assignment(update, OPPONENTS)
+        if players != expected:
+            raise ValueError("player count differs from opponent schedule")
         opponent = self.fixed if name == "frozen_original" else name
-        seat = (update // 2) % players
         self.env_factory = self.factory.for_observer(seat)
         callback = EvaluationPolicy(learner, opponent, seat)
         return callback, (seat,), name, callback.reference.tag

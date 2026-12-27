@@ -12,7 +12,12 @@ torch = pytest.importorskip("torch")
 from learning import evaluation
 from learning.model import ActorCritic, KnowledgeActorCritic
 from learning.ppo import PPOConfig, PPOUpdater
-from learning.training import RunConfig, TrainingRun, balanced_assignment
+from learning.training import (
+    RunConfig,
+    TrainingRun,
+    balanced_assignment,
+    opponent_assignment,
+)
 from scripts.compare_critic import ComparisonConfig, CriticRun, run_comparison
 
 
@@ -296,3 +301,22 @@ def test_fixed_cohort_runner_pause_resume_cache_and_tamper_guards(
     bad.write_bytes(b"tampered")
     with pytest.raises(ValueError, match="checkpoint"):
         run_comparison(output, source, resume=True)
+
+
+@pytest.mark.parametrize("length", [1, 2, 3, 4, 5])
+def test_default_schedule_crosses_players_seats_and_opponent_slots(length):
+    schedule = tuple(range(length))
+    cycle = 2 * length * 12
+    records = [opponent_assignment(i, schedule) for i in range(cycle)]
+    counts = {record: records.count(record) for record in set(records)}
+    assert set(counts) == {
+        (players, seat, slot)
+        for players in (3, 4)
+        for seat in range(players)
+        for slot in schedule
+    }
+    assert all(count == 12 // key[0] for key, count in counts.items())
+    assert [r[0] for r in records] == [3 + i % 2 for i in range(cycle)]
+    for bad in ((-1, schedule), (0, ())):
+        with pytest.raises(ValueError):
+            opponent_assignment(*bad)

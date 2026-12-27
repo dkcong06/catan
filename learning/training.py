@@ -37,6 +37,21 @@ def balanced_assignment(update, schedule):
     return players, seat, schedule[(slot + role + cycle) % len(schedule)]
 
 
+def opponent_assignment(update, schedule):
+    """Alternate player counts while crossing every opponent slot and seat.
+
+    Deriving all three from the same counter made even-length schedules tie each
+    opponent to one player count. Every 2*len(schedule)*12 updates now cover each
+    player-count/slot/seat combination equally within its player count.
+    """
+    update = _integer(update, "update")
+    if update < 0 or not schedule:
+        raise ValueError("nonnegative update and nonempty schedule required")
+    players = 3 + update % 2
+    cycle, slot = divmod(update // 2, len(schedule))
+    return players, cycle % players, schedule[slot]
+
+
 def _utc():
     return datetime.now(timezone.utc)
 
@@ -470,8 +485,9 @@ class TrainingRun:
             if players != expected:
                 raise ValueError("player count differs from balanced schedule")
         else:
-            name = schedule[update % len(schedule)]
-            seat = (update // 2) % players
+            expected, seat, name = opponent_assignment(update, schedule)
+            if players != expected:
+                raise ValueError("player count differs from opponent schedule")
         if schedule == ("self",):
             return learner, None, name, learner.tag
         if name == "self":
@@ -479,9 +495,15 @@ class TrainingRun:
         opponent = name
         if name in ("previous", "frozen_original"):
             initial = self._checkpoint_name(0)
+            # Complete one seat rotation against each generation before switching.
+            generation = (
+                update // len(schedule)
+                if self.config.balanced_schedule
+                else update // (2 * len(schedule)) // players
+            )
             filename = (
                 initial
-                if name == "frozen_original" or (update // len(schedule)) % 2 == 0
+                if name == "frozen_original" or generation % 2 == 0
                 else (self._previous or initial)
             )
             # Only two frozen CPU models: initial and one retained previous generation.
@@ -504,7 +526,7 @@ class TrainingRun:
         players = (
             balanced_assignment(update, self.config.opponent_schedule)[0]
             if self.config.balanced_schedule
-            else 3 + update % 2
+            else opponent_assignment(update, self.config.opponent_schedule)[0]
         )
         callback, recorded, opponent, opponent_tag = self._collection_policy(
             update, players

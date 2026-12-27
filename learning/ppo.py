@@ -24,6 +24,7 @@ from learning.model import (
 )
 from learning.policy import NeuralPolicy, action_batch
 from learning.graph import GraphActorCritic
+from learning.spatial import SpatialActorCritic
 from rl.actions import ACTION_DIM, ACTION_SCHEMA_VERSION
 from rl.collector import COLLECTOR_SCHEMA_VERSION, RolloutBatch
 from rl.encoding import SCHEMA_VERSION
@@ -58,6 +59,16 @@ _GRAPH_SCHEMAS = (
     ACTION_SCHEMA_VERSION,
     ENV_SCHEMA_VERSION,
     3,
+    TARGET_SCHEMA_VERSION,
+    REWARD_SCHEME,
+)
+_SPATIAL_SCHEMAS = (
+    5,
+    5,
+    SCHEMA_VERSION,
+    ACTION_SCHEMA_VERSION,
+    ENV_SCHEMA_VERSION,
+    COLLECTOR_SCHEMA_VERSION,
     TARGET_SCHEMA_VERSION,
     REWARD_SCHEME,
 )
@@ -203,6 +214,10 @@ class PPOUpdater:
         config = PPOConfig() if config is None else config
         if not isinstance(config, PPOConfig):
             raise ValueError("config must be PPOConfig")
+        if model.schema[0] == 5 and not config.critic_updates_trunk:
+            raise ValueError(
+                "separate critic already isolates actor features; shared-trunk shielding is inapplicable"
+            )
         if any(
             p.dtype != torch.float32 or not torch.isfinite(p).all()
             for p in model.parameters()
@@ -242,6 +257,8 @@ class PPOUpdater:
         )
 
     def _schemas(self):
+        if self.model.schema[0] == 5:
+            return _SPATIAL_SCHEMAS
         if self.model.schema[0] == 4:
             return _GRAPH_SCHEMAS
         if self.model.schema[0] == 1:
@@ -496,6 +513,8 @@ class PPOUpdater:
             "updates": self.updates,
             "optimizer_steps": self.optimizer_steps,
         }
+        if self.model.schema[0] == 5:
+            payload["architecture"] = self.model.architecture
         path.parent.mkdir(parents=True, exist_ok=True)
         handle, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
         os.close(handle)
@@ -522,6 +541,8 @@ class PPOUpdater:
             "updates",
             "optimizer_steps",
         }
+        if isinstance(data, dict) and data.get("schemas") == _SPATIAL_SCHEMAS:
+            required.add("architecture")
         if not isinstance(data, dict) or set(data) != required:
             raise ValueError("incompatible PPO checkpoint/schema")
         schemas = data["schemas"]
@@ -531,6 +552,8 @@ class PPOUpdater:
             model_type = EconomicActorCritic
         elif schemas == _GRAPH_SCHEMAS:
             model_type = GraphActorCritic
+        elif schemas == _SPATIAL_SCHEMAS:
+            model_type = SpatialActorCritic
         elif schemas in tuple(
             (
                 2,
@@ -548,7 +571,12 @@ class PPOUpdater:
         else:
             raise ValueError("incompatible PPO checkpoint/schema")
         config = PPOConfig(**data["config"])
-        model = model_type(data["hidden_size"], seed=data["model_seed"])
+        extra = (
+            {"architecture": data["architecture"]}
+            if schemas == _SPATIAL_SCHEMAS
+            else {}
+        )
+        model = model_type(data["hidden_size"], seed=data["model_seed"], **extra)
         expected_state = model.state_dict()
         if set(data["model"]) != set(expected_state):
             raise ValueError("checkpoint model fields do not match architecture")

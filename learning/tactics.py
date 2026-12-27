@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from catan.state import Phase
 
 from learning.imitation import Demonstrations, ImitationConfig, phase_weights
 from learning.policy import action_inputs
@@ -38,7 +39,18 @@ class TacticalLessons:
     def tactical(self):
         return self.wins.any(1)
 
-    def weights(self):
+    def weights(self, *, ordinary_main_share=None):
+        """Legacy phase balance by default; optional explicit ordinary MAIN mass.
+
+        The tactical/ordinary halves stay fixed. Other ordinary phases share
+        the remaining mass equally; within each phase examples remain equal.
+        """
+        if ordinary_main_share is not None and (
+            type(ordinary_main_share) not in (int, float)
+            or not np.isfinite(ordinary_main_share)
+            or not 0 < ordinary_main_share < 1
+        ):
+            raise ValueError("ordinary MAIN share must lie strictly between 0 and 1")
         tactical = self.tactical
         ordinary = ~tactical
         weights = np.ones(len(self), dtype=np.float32)
@@ -51,6 +63,22 @@ class TacticalLessons:
             )
         elif ordinary.any():
             weights = phase_weights(self.demonstrations.phases)
+        if ordinary_main_share is not None and ordinary.any():
+            phases = self.demonstrations.phases
+            main = ordinary & (phases == Phase.MAIN)
+            other = ordinary & ~main
+            if not main.any() or not other.any():
+                raise ValueError(
+                    "MAIN weighting requires MAIN and another ordinary phase"
+                )
+            mass = len(self) / (2 if tactical.any() else 1)
+            weights[main] = mass * ordinary_main_share / main.sum()
+            weights[other] = (
+                mass
+                * (1 - ordinary_main_share)
+                / other.sum()
+                * phase_weights(phases[other])
+            )
         return weights
 
     def save(self, directory):
@@ -95,27 +123,31 @@ def lesson_logs(model, lessons, rows):
     ordinary = np.flatnonzero(~tactical)
     if len(ordinary):
         values = model.evaluate_actions(
-            *action_inputs(data, rows[ordinary], device=device), compute_entropy=False
+            *action_inputs(data, rows[ordinary], device=device),
+            compute_entropy=False,
+            compute_values=False,
         ).log_probs
         result = result.index_copy(0, torch.as_tensor(ordinary, device=device), values)
     selected = np.flatnonzero(tactical)
     if len(selected):
         source = rows[selected]
-        output = model(torch.from_numpy(data.observations[source]).to(device))
+        logits = model.policy_logits(
+            torch.from_numpy(data.observations[source]).to(device)
+        )
         legal = torch.from_numpy(data.masks[source]).to(device)
         wins = torch.from_numpy(lessons.wins[source]).to(device)
-        logs = torch.logsumexp(output.logits.masked_fill(~wins, -torch.inf), 1)
-        logs = logs - torch.logsumexp(output.logits.masked_fill(~legal, -torch.inf), 1)
+        logs = torch.logsumexp(logits.masked_fill(~wins, -torch.inf), 1)
+        logs = logs - torch.logsumexp(logits.masked_fill(~legal, -torch.inf), 1)
         result = result.index_copy(0, torch.as_tensor(selected, device=device), logs)
     return result
 
 
-def score_lessons(model, lessons, *, batch_size=256):
+def score_lessons(model, lessons, *, batch_size=256, ordinary_main_share=None):
     lessons.validate()
     data = lessons.demonstrations
     if data.observation_schema != model.schema[1]:
         raise ValueError("lesson/model observation profile mismatch")
-    weights = lessons.weights()
+    weights = lessons.weights(ordinary_main_share=ordinary_main_share)
     total = mass = correct = tactical_count = ordinary_correct = ordinary_count = 0
     with torch.no_grad():
         for start in range(0, len(lessons), batch_size):
@@ -127,9 +159,9 @@ def score_lessons(model, lessons, *, batch_size=256):
             flat = rows[data.actions[rows] >= 0]
             if not len(flat):
                 continue
-            logits = model(
+            logits = model.policy_logits(
                 torch.from_numpy(data.observations[flat]).to(logs.device)
-            ).logits
+            )
             legal = torch.from_numpy(data.masks[flat]).to(logs.device)
             choices = logits.masked_fill(~legal, -torch.inf).argmax(1).cpu().numpy()
             tactical = lessons.wins[flat].any(1)
@@ -156,7 +188,15 @@ def score_lessons(model, lessons, *, batch_size=256):
 class LessonTrainer:
     """Actor-only warm-up with local Adam/shuffle and predeclared pass counts."""
 
-    def __init__(self, model, *, seed=0, learning_rate=1e-4, batch_size=128):
+    def __init__(
+        self,
+        model,
+        *,
+        seed=0,
+        learning_rate=1e-4,
+        batch_size=128,
+        ordinary_main_share=None,
+    ):
         self.model = model
         self.config = ImitationConfig(
             epochs=1, minibatch_size=batch_size, learning_rate=learning_rate
@@ -167,6 +207,7 @@ class LessonTrainer:
         )
         self.steps = 0
         self.failed = False
+        self.ordinary_main_share = ordinary_main_share
 
     def fit(self, lessons):
         if self.failed:
@@ -174,7 +215,7 @@ class LessonTrainer:
         lessons.validate()
         if lessons.demonstrations.observation_schema != self.model.schema[1]:
             raise ValueError("lesson/model observation profile mismatch")
-        weights = lessons.weights()
+        weights = lessons.weights(ordinary_main_share=self.ordinary_main_share)
         order = torch.randperm(len(lessons), generator=self.generator).numpy()
         try:
             for start in range(0, len(order), self.config.minibatch_size):

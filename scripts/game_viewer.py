@@ -20,6 +20,8 @@ from rl.actions import indexed_action
 from rl.env import CatanEnv
 from rl.policies import POLICIES, POLICY_VERSIONS
 from rl.tactics import winning_actions
+from scripts.experiment_report import experiment_report
+from scripts.review_openings import MAX_BYTES, load_json, validate_collection
 
 
 PAGE = Path(__file__).with_name("game_viewer.html")
@@ -299,6 +301,24 @@ class GameSessions:
                     if decision.mask is not None
                     else False,
                 )
+                if decision.phase == Phase.SETUP_SETTLEMENT:
+
+                    def pips(vertex):
+                        return sum(
+                            6 - abs(7 - before.board.numbers[t])
+                            for t, vertices in enumerate(GEOMETRY.tile_vertices)
+                            if vertex in vertices and before.board.numbers[t]
+                        )
+
+                    vertex = indexed_action(before, int(choice)).vertex
+                    event["opening"] = dict(
+                        vertex=vertex,
+                        pips=pips(vertex),
+                        best_legal_pips=max(
+                            pips(indexed_action(before, int(i)).vertex)
+                            for i in np.flatnonzero(decision.mask)
+                        ),
+                    )
                 env.step(choice, player=decision.player)
                 result = frame(env, event)
                 if label == "Roll dice":
@@ -331,6 +351,29 @@ class GameViewerHandler(BaseHTTPRequestHandler):
             )
         elif route == "/api/game/bots":
             self._send(dict(bots=self.server.games.registry.names))
+        elif route in ("/review", "/review.js"):
+            path = PAGE.with_name(
+                "opening_review" + (".js" if route.endswith(".js") else ".html")
+            )
+            self._send(
+                path.read_bytes(),
+                "text/javascript; charset=utf-8"
+                if route.endswith(".js")
+                else "text/html; charset=utf-8",
+            )
+        elif route == "/api/review/source":
+            path = getattr(self.server, "annotations", None)
+            try:
+                self._send(
+                    dict(
+                        collection=load_json(path) if path else None,
+                        geometry=GEOMETRY_DATA,
+                    )
+                )
+            except (OSError, ValueError) as error:
+                self._send(dict(error=str(error)), status=400)
+        elif route == "/api/experiment/report":
+            self._send(experiment_report(getattr(self.server, "experiment", None)))
         elif route == "/api/experiment":
             root = getattr(self.server, "experiment", None)
             result = {"status": "No experiment attached"}
@@ -338,7 +381,7 @@ class GameViewerHandler(BaseHTTPRequestHandler):
                 progress = root / "progress.json"
                 if progress.is_file() and progress.stat().st_size < 65536:
                     result = json.loads(progress.read_text())
-                rep, arm = result.get("replicate", 0), result.get("arm")
+                rep, arm = result.get("replicate"), result.get("arm")
                 if type(rep) is int and 0 <= rep <= 2:
                     curve = root / f"r{rep}" / "learning-curve.json"
                     if curve.is_file() and curve.stat().st_size < 262144:
@@ -364,7 +407,7 @@ class GameViewerHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         route = urlparse(self.path).path
-        if route not in ("/api/game/new", "/api/game/step"):
+        if route not in ("/api/game/new", "/api/game/step", "/api/review/validate"):
             self._send(dict(error="Not found"), status=404)
             return
         origin = self.headers.get("Origin")
@@ -373,12 +416,17 @@ class GameViewerHandler(BaseHTTPRequestHandler):
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
+            limit = MAX_BYTES if route == "/api/review/validate" else 4096
             if (
                 self.headers.get_content_type() != "application/json"
-                or not 0 < length <= 4096
+                or not 0 < length <= limit
             ):
-                raise ValueError("Send a JSON body of at most 4096 bytes")
+                raise ValueError(f"Send a JSON body of at most {limit} bytes")
             payload = json.loads(self.rfile.read(length))
+            if route == "/api/review/validate":
+                report, _ = validate_collection(payload)
+                self._send(report)
+                return
         except (ValueError, UnicodeDecodeError) as error:
             self._send(dict(error=str(error)), status=400)
             return
@@ -398,6 +446,9 @@ def main():
     )
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--experiment", type=Path, help="Read-only progress directory")
+    parser.add_argument(
+        "--annotations", type=Path, help="Read-only opening annotations for review"
+    )
     args = parser.parse_args()
     paths = {}
     for item in args.checkpoint:
@@ -408,6 +459,7 @@ def main():
     with ThreadingHTTPServer((args.host, args.port), GameViewerHandler) as server:
         server.games = GameSessions(PolicyRegistry(paths))
         server.experiment = args.experiment
+        server.annotations = args.annotations
         url = f"http://{args.host}:{server.server_port}"
         print(f"Bot game dashboard: {url}")
         if not args.no_browser:

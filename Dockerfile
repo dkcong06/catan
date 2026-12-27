@@ -4,10 +4,12 @@ WORKDIR /app
 COPY scripts/board_viewer.html scripts/board_viewer.html
 COPY scripts/discard_viewer.html scripts/discard_viewer.html
 COPY scripts/game_viewer.js scripts/game_viewer.js
+COPY scripts/opening_review.js scripts/opening_review.js
 COPY tests/board_viewer.test.cjs tests/board_viewer.test.cjs
 COPY tests/discard_viewer.test.cjs tests/discard_viewer.test.cjs
 COPY tests/game_viewer.test.cjs tests/game_viewer.test.cjs
-CMD ["node", "--test", "tests/board_viewer.test.cjs", "tests/discard_viewer.test.cjs", "tests/game_viewer.test.cjs"]
+COPY tests/opening_review.test.cjs tests/opening_review.test.cjs
+CMD ["node", "--test", "tests/board_viewer.test.cjs", "tests/discard_viewer.test.cjs", "tests/game_viewer.test.cjs", "tests/opening_review.test.cjs"]
 
 FROM python:3.14-slim-bookworm AS dependencies
 

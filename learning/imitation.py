@@ -330,6 +330,7 @@ class ImitationTrainer:
                 evaluated = self.model.evaluate_actions(
                     *action_inputs(data, rows, device=self.device),
                     compute_entropy=False,
+                    compute_values=False,
                 )
                 if not torch.isfinite(evaluated.log_probs).all():
                     raise ValueError("teacher likelihood must be finite")
@@ -361,6 +362,7 @@ class ImitationTrainer:
                     evaluation = self.model.evaluate_actions(
                         *action_inputs(data, rows, device=self.device),
                         compute_entropy=False,
+                        compute_values=False,
                     )
                     loss = -(
                         evaluation.log_probs
