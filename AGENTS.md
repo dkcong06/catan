@@ -248,6 +248,13 @@ Constraints for each level:
 - Seeds 6,100,000,000 to 6,100,000,059 and 6,200,000,000 to 6,200,000,059 are used. Results are against greedy opponents; do not call them general opening strength.
 - scripts.opening_planner reads only the Decision and chooses only setup settlements. Its samples have no real probabilities: never use them as PPO data. Keep the rebuilt-position tests exact. Example seeds 6,300,000,000 to 6,300,002,519 and test seeds 6,400,000,000 to 6,400,000,095 are used. See docs/opening-planner.md.
 
+## Decision losses and hand tracking
+
+- rl.hand_tracking gives each observer an exact distribution over opponents' resource cards. Only the card in a steal between two other seats is hidden; never read it. Mid-game simulations must redeal hidden cards with it (scripts.decision_losses.redeal), never copy the real hands or deck.
+- scripts.rule_changes changes only one seat; with no changes it must stay exactly greedy-v1. The peek changes are ceilings, never playable policies. Seeds 6,500,000,000, 6,600,000,000, 6,700,000,000 and 6,800,000,000 onward are used as listed in docs/decision-losses.md.
+- learning.tracked is model schema6 on observation5 (1520 floats). Load any saved bot with learning.tracked.load_player and use the environment factory it returns; the memory inputs need it. scripts.teach_rules trains it by imitation only: its files hold no optimizer or PPO history.
+- Seeds 8,000,000,000 to 8,000,039,999, 8,900,000,000 to 8,900,000,199 and 9,000,000,000 to 9,000,000,191 are used. Report bot scores with and without the opening planner. See docs/taught-rules.md.
+
 ## NextPly website
 
 - The independent static website lives in sites/nextply. Reuse its exact .openai/hosting.json Sites project identity and separate source history; never include parent Catan files, checkpoints, AWS configuration or credentials in a website upload.

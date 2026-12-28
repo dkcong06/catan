@@ -2,6 +2,12 @@
 
 ## [PLANS]
 
+- 2026-12-27T19:00Z [USER] Approved adding card memory to the network and training it on the improved rules, using Colab. Done; see docs/taught-rules.md. Committing and pushing it was approved on 2026-12-28, with an analysis of what to do next. NOT approved: a stronger teacher, PPO, self-play or more paid runs.
+- 2026-12-27T19:00Z [TOOL] New bot + planner: 857/1344 top-choice wins against greedy (63.8%, 61.1 to 66.4) versus 712/1344 (53.0%) for the greedy copy on the same 192 new boards; teacher 64.8%; new bot with its own openings 49.2%. 30.7M lessons, 85 minutes on a Colab T4, 3.4 units, machine stopped. 1,318 tests, lint and format passed on identical code.
+
+- 2026-12-27T16:20Z [USER] Asked to push the opening work (done, fa9fd40), then measure where later play loses games, and to account for tracking opponents' hands. Done; see docs/decision-losses.md. Proposed next, NOT approved: teach the network the improved rules.
+- 2026-12-27T16:20Z [TOOL] With planned openings, six rule changes raised greedy from 53.9% to 64.1% on 60 new boards (16,800 games each, gain 9.0 to 11.6 points). Roads are the largest loss. Exact hand tracking gets about 95% of opponents' cards right. 1,308 tests passed.
+
 - 2026-12-27T14:50Z [USER] Approved making about 5,000 opening examples on Colab and the laptop, then training and testing the bot. Done; see docs/opening-planner.md. Proposed next, NOT approved: PPO or any other training. Nothing since 621f52d is committed.
 - 2026-12-27T14:50Z [TOOL] Greedy copy + opening planner: 352/672 top-choice wins against greedy (52.4%) versus 196/672 without it on the same boards (parity 28.6%). Direct teaching of settlements failed in a pilot and was replaced by a judge of finished openings. 4,830 of 5,040 planned choices were made; one part was lost to a hung machine. 1,279 tests passed.
 

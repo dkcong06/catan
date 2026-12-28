@@ -22,6 +22,7 @@ from rl.actions import ACTION_DIM, ACTION_SCHEMA_VERSION, _discard_count_mask
 from rl.encoding import OBS_DIM, SCHEMA_VERSION
 from rl.economics import ECONOMIC_OBS_DIM, ECONOMIC_SCHEMA_VERSION
 from rl.env import CatanEnv, ENV_SCHEMA_VERSION, REWARD_SCHEME
+from rl.hand_tracking import TRACKED_OBS_DIM, TRACKED_SCHEMA_VERSION
 from rl.policies import POLICIES, POLICY_VERSIONS
 
 COLLECTOR_SCHEMA_VERSION = 1
@@ -398,6 +399,7 @@ def collect_rollouts(
         (OBS_DIM, 2),
         (OBS_DIM + 30, 3),
         (ECONOMIC_OBS_DIM, ECONOMIC_SCHEMA_VERSION),
+        (TRACKED_OBS_DIM, TRACKED_SCHEMA_VERSION),
     ):
         raise ValueError("unsupported observation profile")
     if reward_scheme not in (REWARD_SCHEME, "terminal_win_net_vp_0.1_v1"):

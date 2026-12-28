@@ -47,13 +47,13 @@ def _incidence(neighbors, columns, *, total=False):
     return result
 
 
-def _input_scale():
+def _input_scale(observation_dim=OBS_DIM):
     """Bring small public counts and tile probabilities near unit range.
 
     Observation schema2 stores one card as 1/19 and a six/eight as 5/36, far below
     its zero/one flags. Fixed per-feature factors preserve all information.
     """
-    scale = torch.ones(OBS_DIM, dtype=torch.float32, device="cpu")
+    scale = torch.ones(observation_dim, dtype=torch.float32, device="cpu")
     scale[FEATURE_SLICES["tiles"]].reshape(FEATURE_SHAPES["tiles"])[:, 6] = 36 / 5
     scale[FEATURE_SLICES["my_hand"]] = 19 / 4
     scale[FEATURE_SLICES["opponent_hand_sizes"]] = 95 / 10
@@ -83,11 +83,11 @@ def _aggregate(relation, values):
 class _LocalFeatures(nn.Module):
     """Shared one-hop projections; no vertex/edge ID is a learned feature."""
 
-    def __init__(self):
+    def __init__(self, width=NODE_WIDTH):
         super().__init__()
-        self.tiles = _linear(25, NODE_WIDTH)
-        self.vertices = _linear(30, NODE_WIDTH)
-        self.edges = _linear(30, NODE_WIDTH)
+        self.tiles = _linear(25, width)
+        self.vertices = _linear(30, width)
+        self.edges = _linear(30, width)
 
     def forward(self, observations, relations):
         tv, vt, ve, ev, et = relations
@@ -102,11 +102,11 @@ class _LocalFeatures(nn.Module):
 
 
 class _Message(nn.Module):
-    def __init__(self):
+    def __init__(self, width=NODE_WIDTH):
         super().__init__()
-        self.tiles = _linear(2 * NODE_WIDTH, NODE_WIDTH)
-        self.vertices = _linear(3 * NODE_WIDTH, NODE_WIDTH)
-        self.edges = _linear(2 * NODE_WIDTH, NODE_WIDTH)
+        self.tiles = _linear(2 * width, width)
+        self.vertices = _linear(3 * width, width)
+        self.edges = _linear(2 * width, width)
 
     def forward(self, nodes, relations):
         t, v, e = nodes
@@ -125,12 +125,12 @@ class _Message(nn.Module):
 
 
 class _GraphTower(nn.Module):
-    def __init__(self, hidden, *, ordered):
+    def __init__(self, hidden, *, ordered, width=NODE_WIDTH, observation_dim=OBS_DIM):
         super().__init__()
-        self.local = _LocalFeatures()
-        self.rounds = nn.ModuleList(_Message() for _ in range(MESSAGE_ROUNDS))
+        self.local = _LocalFeatures(width)
+        self.rounds = nn.ModuleList(_Message(width) for _ in range(MESSAGE_ROUNDS))
         self.ordered = ordered
-        size = (145 if ordered else 6) * NODE_WIDTH + OBS_DIM - BOARD_DIM
+        size = (145 if ordered else 6) * width + observation_dim - BOARD_DIM
         self.readout = _mlp(size, hidden)
 
     def forward(self, observations, relations):
@@ -148,11 +148,12 @@ class _GraphTower(nn.Module):
 class _LocationHead(nn.Module):
     """Factor the first layer to avoid copying global context at every location."""
 
-    def __init__(self, hidden):
+    def __init__(self, hidden, width=NODE_WIDTH):
         super().__init__()
-        self.context = _linear(hidden, 32, bias=False)
-        self.location = _linear(NODE_WIDTH, 32)
-        self.score = _linear(32, 1)
+        inner = 32 * width // NODE_WIDTH
+        self.context = _linear(hidden, inner, bias=False)
+        self.location = _linear(width, inner)
+        self.score = _linear(inner, 1)
 
     def forward(self, hidden, locations):
         features = self.location(locations) + self.context(hidden)[:, None, :]
@@ -169,31 +170,41 @@ class SpatialActorCritic(ActorCritic):
 
     fixed_buffers = ("resource_codes", "count_choices", "tv", "vt", "ve", "ev", "et")
 
-    def __init__(self, hidden_size=128, *, seed=0, architecture="graph_heads"):
+    def __init__(
+        self,
+        hidden_size=128,
+        *,
+        seed=0,
+        architecture="graph_heads",
+        node_width=NODE_WIDTH,
+    ):
         nn.Module.__init__(self)
+        inputs = self.observation_dim
         hidden_size, seed = _integer(hidden_size, "hidden_size"), _integer(seed, "seed")
         if hidden_size < 1 or architecture not in ARCHITECTURES:
             raise ValueError("positive width and known spatial architecture required")
         self.hidden_size, self.seed, self.architecture = hidden_size, seed, architecture
+        self.node_width = _integer(node_width, "node_width")
         self.schema = (SPATIAL_MODEL_SCHEMA, SCHEMA_VERSION, ACTION_SCHEMA_VERSION)
         graph, heads = architecture.startswith("graph"), architecture.endswith("heads")
         self.graph, self.heads = graph, heads
         with torch.random.fork_rng(devices=[]):
             torch.random.default_generator.manual_seed(seed)
             if graph:
-                self.actor = _GraphTower(hidden_size, ordered=not heads)
-                self.critic = _GraphTower(hidden_size, ordered=not heads)
+                size = dict(width=self.node_width, observation_dim=inputs)
+                self.actor = _GraphTower(hidden_size, ordered=not heads, **size)
+                self.critic = _GraphTower(hidden_size, ordered=not heads, **size)
             else:
-                self.actor = _mlp(OBS_DIM, hidden_size)
-                self.critic = _mlp(OBS_DIM, hidden_size)
+                self.actor = _mlp(inputs, hidden_size)
+                self.critic = _mlp(inputs, hidden_size)
                 if heads:
-                    self.local = _LocalFeatures()
+                    self.local = _LocalFeatures(self.node_width)
             self.value_head = _linear(hidden_size, 1)
             if heads:
-                self.roads = _LocationHead(hidden_size)
-                self.settlements = _LocationHead(hidden_size)
-                self.cities = _LocationHead(hidden_size)
-                self.robber = _LocationHead(hidden_size)
+                self.roads = _LocationHead(hidden_size, self.node_width)
+                self.settlements = _LocationHead(hidden_size, self.node_width)
+                self.cities = _LocationHead(hidden_size, self.node_width)
+                self.robber = _LocationHead(hidden_size, self.node_width)
                 self.global_heads = nn.ModuleList(
                     _linear(hidden_size, size) for size in (20, 2, 4, 3, 5, 21)
                 )
@@ -241,7 +252,7 @@ class SpatialActorCritic(ActorCritic):
             self.register_buffer("et", self.ev @ self.vt)
         self.scaled = architecture == "graph_sum_heads"
         if self.scaled:
-            self.register_buffer("input_scale", _input_scale())
+            self.register_buffer("input_scale", _input_scale(inputs))
             self.fixed_buffers = (*type(self).fixed_buffers, "input_scale")
 
     def _relations(self):
@@ -250,10 +261,12 @@ class SpatialActorCritic(ActorCritic):
     def _validate(self, observations):
         if (
             observations.ndim != 2
-            or observations.shape[1] != OBS_DIM
+            or observations.shape[1] != self.observation_dim
             or observations.dtype != torch.float32
         ):
-            raise ValueError("spatial model requires float32 observations (N,1505)")
+            raise ValueError(
+                f"spatial model requires float32 observations (N,{self.observation_dim})"
+            )
         return observations * self.input_scale if self.scaled else observations
 
     def policy_forward(self, observations):

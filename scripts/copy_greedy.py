@@ -24,6 +24,7 @@ from learning.evaluation import evaluate_neural
 from learning.policy import NeuralPolicy
 from learning.ppo import PPOUpdater
 from learning.spatial import SpatialActorCritic
+from learning.tracked import load_player
 from rl.env import CatanEnv
 from rl.policies import greedy_policy, random_policy
 
@@ -103,21 +104,25 @@ def log_likelihood(model, data, rows):
     observations, masks, actions, _, hands, counts = (c[rows] for c in data)
     discards = np.flatnonzero(actions == -1)
     arrays = (observations, masks, actions, discards, hands[discards], counts[discards])
+    device = next(model.parameters()).device
     return model.evaluate_actions(
-        *map(torch.from_numpy, arrays), compute_entropy=False, compute_values=False
+        *(torch.from_numpy(array).to(device) for array in arrays),
+        compute_entropy=False,
+        compute_values=False,
     ).log_probs
 
 
 def score(model, data):
     """Per-phase loss, loss from guessing uniformly, and top-choice agreement."""
     logs, picks = [], []
+    device = next(model.parameters()).device
     with torch.no_grad():
         for start in range(0, len(data[2]), 512):
             rows = np.arange(start, min(start + 512, len(data[2])))
-            logs.append(log_likelihood(model, data, rows).numpy())
-            logits = model.policy_logits(torch.from_numpy(data[0][rows]))
-            legal = torch.from_numpy(data[1][rows])
-            picks.append(logits.masked_fill(~legal, -torch.inf).argmax(1).numpy())
+            logs.append(log_likelihood(model, data, rows).cpu().numpy())
+            logits = model.policy_logits(torch.from_numpy(data[0][rows]).to(device))
+            legal = torch.from_numpy(data[1][rows]).to(device)
+            picks.append(logits.masked_fill(~legal, -torch.inf).argmax(1).cpu().numpy())
     logs, picks = np.concatenate(logs), np.concatenate(picks)
     flat = data[2] >= 0
     groups = {"ALL_FLAT": flat}
@@ -138,13 +143,45 @@ def write_json(path, value):
     os.replace(temporary, path)
 
 
-def train(output, config, *, workers=3, threads=4, resume=False):
+class GreedyCourse:
+    """What to teach: the model, its lessons and how the finished model is saved."""
+
+    label = staticmethod(label_game)
+    jobs = staticmethod(chunk_jobs)
+
+    @staticmethod
+    def model(config):
+        return SpatialActorCritic(
+            config.hidden_size, seed=config.model_seed, architecture=config.architecture
+        )
+
+    @staticmethod
+    def development(config):
+        return [
+            (DEVELOPMENT_SEEDS + g, 3 + g % 2, 0.0, config.keep)
+            for g in range(config.development_games)
+        ]
+
+    @staticmethod
+    def save(model, path):
+        # Zero PPO counters: the critic is still untrained.
+        PPOUpdater(model).save(path)
+
+
+def train(
+    output,
+    config,
+    *,
+    workers=3,
+    threads=4,
+    resume=False,
+    course=GreedyCourse,
+    device="cpu",
+):
     """Run fixed chunks. pause.request stops at a chunk boundary; resume is exact."""
     output = Path(output)
     cursor, identity = output / "cursor.pt", asdict(config)
-    model = SpatialActorCritic(
-        config.hidden_size, seed=config.model_seed, architecture=config.architecture
-    )
+    model = course.model(config).to(device)
     actor = [
         p
         for name, p in model.named_parameters()
@@ -153,7 +190,7 @@ def train(output, config, *, workers=3, threads=4, resume=False):
     optimizer = torch.optim.Adam(actor, lr=config.learning_rate, eps=1e-5, fused=True)
     done, history = 0, []
     if resume:
-        saved = torch.load(cursor, weights_only=True)
+        saved = torch.load(cursor, weights_only=True, map_location=device)
         if saved["config"] != identity:
             raise ValueError("resume needs the stored configuration")
         model.load_state_dict(saved["model"])
@@ -163,21 +200,13 @@ def train(output, config, *, workers=3, threads=4, resume=False):
         output.mkdir(parents=True, exist_ok=False)
     torch.set_num_threads(threads)
     with get_context("spawn").Pool(workers) as pool:
-        development = join(
-            pool.map(
-                label_game,
-                [
-                    (DEVELOPMENT_SEEDS + g, 3 + g % 2, 0.0, config.keep)
-                    for g in range(config.development_games)
-                ],
-            )
-        )
+        development = join(pool.map(course.label, course.development(config), 4))
         if not history:
             history.append(dict(chunk=0, rows=0, development=score(model, development)))
 
         def prefetch(chunk):
             if chunk < config.chunks:
-                return pool.map_async(label_game, chunk_jobs(config, chunk), 8)
+                return pool.map_async(course.label, course.jobs(config, chunk), 8)
 
         pending = prefetch(done)
         while done < config.chunks and not (output / "pause.request").exists():
@@ -189,7 +218,7 @@ def train(output, config, *, workers=3, threads=4, resume=False):
                 len(data[2])
             )
             batches = len(order) // config.batch_size
-            total = 0.0
+            total = torch.zeros((), device=device)
             for i in range(batches):
                 progress = (done + i / batches) / config.chunks
                 shape = (1 + cos(pi * progress)) / 2
@@ -203,12 +232,12 @@ def train(output, config, *, workers=3, threads=4, resume=False):
                     actor, config.clip_norm, error_if_nonfinite=True
                 )
                 optimizer.step()
-                total += float(loss.detach())
+                total += loss.detach()
             done += 1
             record = dict(
                 chunk=done,
                 rows=history[-1]["rows"] + batches * config.batch_size,
-                training_loss=round(total / batches, 4),
+                training_loss=round(float(total) / batches, 4),
                 seconds=round(perf_counter() - started, 1),
                 waited=round(waited, 1),
             )
@@ -232,8 +261,7 @@ def train(output, config, *, workers=3, threads=4, resume=False):
             shown.update({f"unseen_{k}": v for k, v in flat.items() if k != "rows"})
             print(json.dumps(shown), flush=True)
     if done == config.chunks:
-        # Zero PPO counters: the critic is still untrained.
-        PPOUpdater(model.eval()).save(output / "final.pt")
+        course.save(model.cpu().eval(), output / "final.pt")
     return model
 
 
@@ -245,14 +273,16 @@ def _play(job):
         policy_version="copy-greedy-v1",
         compute_values=False,
     )
-    model = PPOUpdater.load(checkpoint).model
+    model, env_factory = load_player(checkpoint)
     if judge is None:
         policy = NeuralPolicy(model, **options)
     else:
         from scripts.opening_planner import Judge, PlannerPolicy
 
         policy = PlannerPolicy(model, Judge.load(judge), **options)
-    return evaluate_neural(policy, seeds, batch_size=8)["records"]
+    return evaluate_neural(policy, seeds, batch_size=8, env_factory=env_factory)[
+        "records"
+    ]
 
 
 def examine(checkpoint, *, boards=96, workers=8, first_seed=TEST_SEEDS, judge=None):
