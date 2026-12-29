@@ -1,9 +1,12 @@
 # Catan
 
-The strongest bot [learned improved rules and remembers opponents' cards](docs/taught-rules.md).
-With the [opening planner](docs/opening-planner.md) it wins 63.8% against greedy opponents,
-where even play is 28.6%. The earlier [greedy copy](docs/greedy-copy.md) wins 53.0% on the
-same boards, and the [hand-written rules](docs/decision-losses.md) it learned win 64.8%.
+The official bot, and the strongest so far, [learned from simulated games](docs/simulated-lessons.md). With the
+[opening planner](docs/opening-planner.md) it wins 74.0% against greedy opponents, where even
+play is 28.6%, and 43.0% against tables of the previous best bot. That one
+[learned improved rules and remembers opponents' cards](docs/taught-rules.md) and wins 61.9%
+against greedy on the same boards. Between them came a [self-play trial](docs/self-play-trial.md)
+that gained little but supplied the starting bot. The reasoning is in
+[next steps](docs/next-steps.md).
 
 The latest [decision, architecture and efficiency review](docs/deep-review-20261025.md)
 records a fixed-budget October 25 comparison and an explicitly incomplete decoder

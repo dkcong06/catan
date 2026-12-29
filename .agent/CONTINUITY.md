@@ -2,6 +2,16 @@
 
 ## [PLANS]
 
+- 2026-12-29 [USER] Approved committing and pushing the self-play and simulated-lessons work and making the simulated-lessons bot the official one. Asked for an architecture and model breakdown for a coder new to the project. NOT approved: a second round of lessons or more paid runs.
+- 2026-12-28 [USER] Approved the simulated-lessons trial on Colab (about 5 hours and 5 units), then asked to minimize laptop CPU and RAM for now.
+- 2026-12-28 [TOOL] Simulated-lessons trial done, pass mark MET: 867/2016 (43.0%, 40.9 to 45.1) against tables of the current bot, needed 33%; against greedy 74.0% versus 61.9% for the current bot on the same 288 boards (+12.1, 9.7 to 14.5); 40.7% against tables of the self-play bot. 288,763 lessons, about 3.1 Colab units, machines stopped. Bot: output/simulated-lessons-20261228/run/final.pt, SHA-256 40f1a902...4008. See docs/simulated-lessons.md.
+- 2026-12-28 [TOOL] 1,344 tests, lint and format passed on the final code. Known weakness: the adviser changes robber choices for no gain.
+
+- 2026-12-28 [USER] Asked to commit and push (done, 528c144) and to analyse what to do next. Done; see docs/next-steps.md. The user then approved the self-play trial, including uploading the trained bot to Colab.
+- 2026-12-28 [TOOL] Self-play trial done, pass mark MISSED: 605/2016 (30.0%, 28.4 to 31.6) against tables of the current bot, needed 33%. Against greedy 65.1% versus 62.4% for the current bot on the same 288 boards (+2.7, 0.9 to 4.6); against the previous bot 43.2% versus 39.1% (+4.1, 2.1 to 6.1). Not promoted. 840 updates, 107,520 games, 6.58 Colab units, machine stopped. See docs/self-play-trial.md.
+- 2026-12-28 [TOOL] Docker crashed at update 263; resumed exactly from update 252. 1,328 tests, lint and format passed on the code that ran. Self-play code, tests and docs are uncommitted. NOT approved: committing or promoting this bot.
+- 2026-12-28 [TOOL] New bot wins 37.2% against tables of the previous bot (parity 28.6%). A player simulating every roll and main-turn choice won 114/168 (67.9%, 60.1 to 75.6) versus 67.0% for the plain rules on the same 24 boards; fresh replays of changed choices estimate +9.0 points (2.7 to 15.2). No decision type dominates.
+
 - 2026-12-27T19:00Z [USER] Approved adding card memory to the network and training it on the improved rules, using Colab. Done; see docs/taught-rules.md. Committing and pushing it was approved on 2026-12-28, with an analysis of what to do next. NOT approved: a stronger teacher, PPO, self-play or more paid runs.
 - 2026-12-27T19:00Z [TOOL] New bot + planner: 857/1344 top-choice wins against greedy (63.8%, 61.1 to 66.4) versus 712/1344 (53.0%) for the greedy copy on the same 192 new boards; teacher 64.8%; new bot with its own openings 49.2%. 30.7M lessons, 85 minutes on a Colab T4, 3.4 units, machine stopped. 1,318 tests, lint and format passed on identical code.
 

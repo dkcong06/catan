@@ -254,6 +254,14 @@ Constraints for each level:
 - scripts.rule_changes changes only one seat; with no changes it must stay exactly greedy-v1. The peek changes are ceilings, never playable policies. Seeds 6,500,000,000, 6,600,000,000, 6,700,000,000 and 6,800,000,000 onward are used as listed in docs/decision-losses.md.
 - learning.tracked is model schema6 on observation5 (1520 floats). Load any saved bot with learning.tracked.load_player and use the environment factory it returns; the memory inputs need it. scripts.teach_rules trains it by imitation only: its files hold no optimizer or PPO history.
 - Seeds 8,000,000,000 to 8,000,039,999, 8,900,000,000 to 8,900,000,199 and 9,000,000,000 to 9,000,000,191 are used. Report bot scores with and without the opening planner. See docs/taught-rules.md.
+- Greedy is no longer a sufficient yardstick: also score new bots against tables of the previous and current bots. Seeds 9,100,000,000 to 9,100,000,095 and 9,200,000,000 to 9,200,000,023 are used. See docs/next-steps.md.
+- learning.self_play trains learning.tracked bots; learning.ppo still does not accept them. Keep the actor's and win predictor's weights and optimizers separate, freeze opponents with scripts.self_play._frozen (a plain .cpu() shares memory), and never record planned openings as lessons.
+- scripts.self_play needs the win predictor to beat the visible score before practice starts. Write the pass mark down first, use the last checkpoint and test once. Its bot (output/self-play-20261228/run/final.pt) missed the mark and is not promoted.
+- Seeds 9,490,000,000 to 9,490,000,095 and 9,500,000,000 to 9,500,000,287 are used. See docs/self-play-trial.md.
+- learning.tracked.AdvisedActorCritic adds a second network's scores to an unchanged bot; its saved weight buffer says how much (zero plays exactly as before). learning.advice teaches only the adviser, from scripts.simulated_lessons through scripts.teach_advice. These lessons are supervised data, never PPO data.
+- The win predictor scores the lessons, so confirm any offline gain with games played to the end. Simulations redeal hidden cards and use named fresh dice. Lesson boards and held-out boards must stay separate.
+- Seeds 9,590,000,000 to 9,590,000,095 (partly) and 9,600,000,000 to 9,600,000,287 are used. See docs/simulated-lessons.md.
+- The official bot is output/simulated-lessons-20261228/run/final.pt (SHA-256 40f1a9021bcc44424f589ce3109f7aee3dd59a83f71dbb168252be2a10874008), played with the opening planner. It replaced output/taught-rules-20261227/run/final.pt on 2026-12-29; keep both, and test new bots against tables of the official one. Checkpoints are git-ignored.
 
 ## NextPly website
 
